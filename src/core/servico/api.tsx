@@ -18,6 +18,10 @@ interface CustomAxiosInstance extends AxiosInstance {
 
 let CancelToken = axios.CancelToken.source();
 const TOKEN_KEY = "nova_sondagem_token";
+const TOKEN_PRINCIPAL_KEY = "nova_sondagem_token_principal";
+
+let autenticacaoEmAndamento: Promise<string> | null = null;
+let tokenPrincipalEmAndamento: string | null = null;
 
 const apiNovaSondagem = axios.create({ baseURL }) as CustomAxiosInstance;
 
@@ -35,15 +39,31 @@ const autenticar = async (tokenPrincipal: string): Promise<string> => {
   const novoToken = response.data.apiAToken;
 
   localStorage.setItem(TOKEN_KEY, novoToken);
+  localStorage.setItem(TOKEN_PRINCIPAL_KEY, tokenPrincipal);
   return novoToken;
+};
+
+const autenticarUmaVez = (tokenPrincipal: string): Promise<string> => {
+  if (autenticacaoEmAndamento && tokenPrincipalEmAndamento === tokenPrincipal)
+    return autenticacaoEmAndamento;
+
+  tokenPrincipalEmAndamento = tokenPrincipal;
+  autenticacaoEmAndamento = autenticar(tokenPrincipal).finally(() => {
+    if (tokenPrincipalEmAndamento === tokenPrincipal) {
+      autenticacaoEmAndamento = null;
+      tokenPrincipalEmAndamento = null;
+    }
+  });
+  return autenticacaoEmAndamento;
 };
 
 const getOuAutenticaToken = async (
   tokenPrincipal?: string,
 ): Promise<string> => {
   let token = localStorage.getItem(TOKEN_KEY);
-  if (!token && tokenPrincipal) {
-    token = await autenticar(tokenPrincipal);
+  const tokenPrincipalAnterior = localStorage.getItem(TOKEN_PRINCIPAL_KEY);
+  if (tokenPrincipal && (!token || tokenPrincipalAnterior !== tokenPrincipal)) {
+    token = await autenticarUmaVez(tokenPrincipal);
   }
   if (!token)
     throw new Error(
@@ -72,6 +92,7 @@ apiNovaSondagem.interceptors.response.use(
     if (axios.isCancel(error)) throw error;
     if (error.response?.status === 401) {
       localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(TOKEN_PRINCIPAL_KEY);
     }
     throw error;
   },
